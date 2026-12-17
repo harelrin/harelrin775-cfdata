@@ -24,13 +24,23 @@ $web.Dock='Fill'
 $props=New-Object Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties
 $props.UserDataFolder="$PSScriptRoot\.git\webprofile"
 $web.CreationProperties=$props
-$form.Controls.Add($web)
+$grid=New-Object Windows.Forms.TableLayoutPanel
+$grid.Dock='Fill'
+$grid.ColumnCount=1
+$grid.RowCount=2
+[void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('AutoSize')))
+[void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
+$form.Controls.Add($grid)
+$web.Margin=0
+$grid.Controls.Add($web,0,1)
 $bar=New-Object Windows.Forms.FlowLayoutPanel
 $bar.Dock='Top'
-$bar.Height=100
+$bar.AutoSize=$true
+$bar.AutoSizeMode='GrowAndShrink'
+$bar.Margin=0
 $bar.Padding=6
-$form.Controls.Add($bar)
-$bar.BringToFront()
+$grid.Controls.Add($bar,0,0)
+
 $form.StartPosition='CenterScreen'
 $form.MinimumSize=New-Object Drawing.Size(920,540)
 $form.Text='CF Data | harelrin775'
@@ -38,6 +48,16 @@ function Button($title,$action){
  $btn=New-Object Windows.Forms.Button
  $btn.Text=$title
  $btn.Size=New-Object Drawing.Size(116,34)
+ $btn.FlatStyle='Flat'
+ $btn.UseVisualStyleBackColor=$false
+ $btn.BackColor=[Drawing.Color]::White
+ $btn.FlatAppearance.BorderColor=[Drawing.Color]::SteelBlue
+ $btn.FlatAppearance.MouseOverBackColor=[Drawing.Color]::FromArgb(203,232,255)
+ $btn.FlatAppearance.MouseDownBackColor=[Drawing.Color]::FromArgb(25,79,145)
+ $btn.Cursor=[Windows.Forms.Cursors]::Hand
+ $btn.Add_MouseDown({$this.ForeColor=[Drawing.Color]::White})
+ $btn.Add_MouseUp({$this.ForeColor=[Drawing.Color]::Black})
+ $btn.Add_MouseCaptureChanged({$this.ForeColor=[Drawing.Color]::Black})
  $btn.Add_Click($action)
  $bar.Controls.Add($btn)
 }
@@ -45,11 +65,11 @@ $script:paused=$false
 $script:login=$false
 $script:retry=@{}
 Button '暂停采集' {
- $script:paused=!$script:paused
+ $script:paused=!$script:paused; $script:restart=$true; $script:retry=@{}
  if($script:paused){Set-Content .git/paused 1 -Encoding ascii; $this.Text='恢复采集'}else{if(Test-Path .git/paused){Move-Item .git/paused .git/resumed -Force};$this.Text='暂停采集'}
 }
 Button '立即推送' {Set-Content .git/push-now 1 -Encoding ascii; $script:msg='等待推送'}
-Button '登录 CF' {$script:login=$true; $web.Source=[uri]'https://codeforces.com/enter'; $script:msg='登录后点击继续抓取'}
+Button '登录 CF' {$script:login=$true; $script:restart=$true; $web.Source=[uri]'https://codeforces.com/enter'; $script:msg='登录后点击继续抓取'}
 Button '继续抓取' {$script:login=$false;$script:retry=@{};$script:restart=$true;$script:msg='继续抓取'}
 Button '用 Edge 查看' {if($web.Source -and $web.Source.Host -eq 'codeforces.com'){Start-Process msedge.exe -ArgumentList $web.Source.AbsoluteUri}}
 Button '打开仓库' {Start-Process explorer.exe -ArgumentList ('"'+$PSScriptRoot+'"')}
@@ -64,7 +84,7 @@ $status=New-Object Windows.Forms.Label
 $status.Size=New-Object Drawing.Size(860,45)
 $bar.Controls.Add($status)
 $timer=New-Object Windows.Forms.Timer
-$timer.Interval=1500
+$timer.Interval=1200
 $timer.Add_Tick({
  $last=if(Test-Path .git/last-poll.txt){(Get-Item .git/last-poll.txt).LastWriteTime.ToString('MM-dd HH:mm:ss')}
  $n=@(Get-ChildItem submissions/*/source.*).Count
@@ -75,44 +95,58 @@ $timer.Add_Tick({
 })
 if(Test-Path .git/paused){Move-Item .git/paused .git/resumed -Force}
 $worker=Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File collect.ps1' -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -PassThru -RedirectStandardError .git/worker-error.txt
-$timer.Start()
-$form.Show()
-$form.TopMost=$true; $form.Activate(); $form.TopMost=$false
-$web.Source=[uri]'https://codeforces.com/'
-function WaitUI($ms){$until=[datetime]::Now.AddMilliseconds($ms); while($form.Visible -and [datetime]::Now -lt $until){[Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 80}}
-$retry=@{}
-try {
-while($form.Visible -and !(Test-Path .git/stop)){
- if($script:paused -or $script:login){WaitUI 500; continue}; $script:restart=$false; $file=Get-ChildItem submissions/*/metadata.json | Sort-Object FullName -Descending | Where-Object {!(Test-Path "$($_.DirectoryName)/source.*") -and $retry[$_.FullName] -lt [datetime]::Now} | Select-Object -First 1
- if(!$file){$script:msg="等待新提交或重试";WaitUI 2500; continue}
- $row=Get-Content $file.FullName -Raw -Encoding utf8|ConvertFrom-Json
- $id=[long]$row.id
- $cid=[int]$row.contestId
- $retry[$file.FullName]=[datetime]::Now.AddMinutes(15)
- $url="https://codeforces.com/contest/$cid/submission/$id"
- $script:msg="正在读取 $id，可在下方验证"
- $web.Source=[uri]$url
- $until=[datetime]::Now.AddSeconds(90)
- while($form.Visible -and [datetime]::Now -lt $until){
- WaitUI 1800
- if(!$form.Visible -or $script:paused -or $script:login -or $script:restart -or (Test-Path .git/stop)){break}
- if(!$web.CoreWebView2){continue}
- $task=$web.ExecuteScriptAsync("location.origin==='https://codeforces.com' && location.pathname==='/contest/$cid/submission/$id' ? document.querySelector('pre#program-source-text')?.textContent : null")
- while(!$task.IsCompleted -and $form.Visible){WaitUI 100}
- if(!$form.Visible -or $script:paused -or $script:login -or $script:restart -or (Test-Path .git/stop)){break}
- [IO.File]::WriteAllText('.git/view-status.txt',"$id $($web.CoreWebView2.DocumentTitle)")
- if(!$task.Result -or $task.Result -eq 'null'){continue}
- $code=$task.Result|ConvertFrom-Json
- if([string]::IsNullOrWhiteSpace($code)){continue}
- $ext=if($row.programmingLanguage -match 'C\+\+'){'cpp'}elseif($row.programmingLanguage -match 'Python|PyPy'){'py'}else{'txt'}
- $dst="$($file.DirectoryName)/source.$ext"
- [IO.File]::WriteAllText(".git/source-$id.tmp",$code,(New-Object Text.UTF8Encoding($false)))
- [IO.File]::Move("$PSScriptRoot\.git\source-$id.tmp",$dst)
- $script:msg="已保存 $id"
- break
+$script:job=$null
+$script:active=$null
+$script:next=[datetime]::MinValue
+$script:msg='准备就绪'
+$scan=New-Object Windows.Forms.Timer
+$scan.Interval=250
+function ScanStep {
+ if(Test-Path .git/stop){$form.Close();return}
+ if($script:restart){$script:job=$null;$script:active=$null;$script:restart=$false;$script:next=[datetime]::MinValue}
+ if($script:paused -or $script:login -or [datetime]::Now -lt $script:next){return}
+ if(!$script:active){
+  $script:active=Get-ChildItem submissions/*/metadata.json | Sort-Object FullName -Descending | Where-Object {!(Test-Path "$($_.DirectoryName)/source.*") -and $script:retry[$_.FullName] -lt [datetime]::Now} | Select-Object -First 1
+  if(!$script:active){$script:msg='等待新提交或重试';$script:next=[datetime]::Now.AddSeconds(4);return}
+  $row=Get-Content $script:active.FullName -Raw -Encoding utf8|ConvertFrom-Json
+  $script:sid=[long]$row.id
+  $script:cid=[int]$row.contestId
+  $script:ext=if($row.programmingLanguage -match 'C\+\+'){'cpp'}elseif($row.programmingLanguage -match 'Python|PyPy'){'py'}else{'txt'}
+  $script:retry[$script:active.FullName]=[datetime]::Now.AddMinutes(15)
+  $script:deadline=[datetime]::Now.AddSeconds(90)
+  $script:msg="正在读取 $sid"
+  $web.Source=[uri]"https://codeforces.com/contest/$cid/submission/$sid"
+  $script:next=[datetime]::Now.AddSeconds(2);return
  }
- WaitUI 3200
+ if([datetime]::Now -gt $script:deadline){$script:active=$null;$script:job=$null;return}
+ if(!$web.CoreWebView2){return}
+ if(!$script:job){
+  $script:job=$web.ExecuteScriptAsync("location.origin==='https://codeforces.com' && location.pathname==='/contest/$cid/submission/$sid' ? document.querySelector('pre#program-source-text')?.textContent : null")
+  return
+ }
+ if(!$script:job.IsCompleted){return}
+ $raw=$script:job.Result
+ $script:job=$null
+ $script:next=[datetime]::Now.AddSeconds(2)
+ if(!$raw -or $raw -eq 'null'){return}
+ $code=$raw|ConvertFrom-Json
+ if([string]::IsNullOrWhiteSpace($code)){return}
+ $dst="$($script:active.DirectoryName)/source.$ext"
+ $tmp="$PSScriptRoot\.git\source-$sid.tmp"
+ [IO.File]::WriteAllText($tmp,$code,(New-Object Text.UTF8Encoding($false)))
+ [IO.File]::Move($tmp,$dst)
+ $script:msg="已保存 $sid"
+ $script:active=$null
+ $script:next=[datetime]::Now.AddSeconds(3)
 }
-}finally{Set-Content .git/stop stop -Encoding ascii; $timer.Stop(); $form.Dispose();$lock.Dispose()}
-
-
+$scan.Add_Tick({
+ $scan.Stop()
+ try {ScanStep} catch {$script:msg=$_.Exception.Message;$script:job=$null;$script:active=$null;$script:next=[datetime]::Now.AddSeconds(4)}
+ finally {if(!$form.IsDisposed){$scan.Start()}}
+})
+$form.Add_Shown({$timer.Start();$scan.Start();$form.Activate()})
+$form.Add_FormClosing({$scan.Stop();$timer.Stop()})
+try {[Windows.Forms.Application]::Run($form)}finally{
+ Set-Content .git/stop stop -Encoding ascii
+ $timer.Dispose();$scan.Dispose();$form.Dispose();$lock.Dispose()
+}
