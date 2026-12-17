@@ -122,7 +122,7 @@ $timer.Interval=1200
 $timer.Add_Tick({
  ShowLog
  $last=if(Test-Path .git/last-poll.txt){(Get-Item .git/last-poll.txt).LastWriteTime.ToString('MM-dd HH:mm:ss')}
- $n=@(Get-ChildItem submissions/*/source.*).Count
+ $n=@(Get-ChildItem submissions/*/source.* | Where-Object {$_.Extension -ne '.cpp' -or (Test-Path "$($_.DirectoryName)/original.txt")}).Count
  $all=@(Get-ChildItem submissions/*/metadata.json).Count
  $sync=if(Test-Path .git/sync.txt){Get-Content .git/sync.txt -Encoding utf8 -First 1}else{'尚未推送'}
  $state=if($worker.HasExited){'采集进程已退出'}elseif($script:paused){'已暂停'}else{'每 10 秒轮询'}
@@ -150,13 +150,15 @@ function ScanStep {
   $script:retry[$script:active.FullName]=[datetime]::Now.AddMinutes(15)
   $script:deadline=[datetime]::Now.AddSeconds(25)
   $script:msg="正在读取 $sid";Note "GET  $sid"
-  $web.Source=[uri]"https://codeforces.com/contest/$cid/submission/$sid"
+  if(!$script:alternate){$script:alternate=@{}}
+  $url=if($script:alternate[$sid] -or (!$script:alternate.ContainsKey($sid) -and (Select-String -Path .git/source.log -Pattern "TIMEOUT  $sid " -Quiet))){$script:alternate[$sid]=$false;"https://codeforces.com/problemset/submission/$cid/$sid"}else{$script:alternate[$sid]=$true;"https://codeforces.com/contest/$cid/submission/$sid"}
+  $web.Source=[uri]$url
   $script:next=[datetime]::Now.AddSeconds(2);return
  }
  if([datetime]::Now -gt $script:deadline){Note "TIMEOUT  $sid  $($web.CoreWebView2.DocumentTitle)";$script:active=$null;$script:job=$null;return}
  if(!$web.CoreWebView2){return}
  if(!$script:job){
-  $script:job=$web.ExecuteScriptAsync("(()=>{if(location.origin!=='https://codeforces.com'||location.pathname!=='/contest/$cid/submission/$sid')return null;const pre=document.querySelector('pre#program-source-text');if(!pre)return null;const lines=[...pre.querySelectorAll('ol > li')];return lines.length?lines.map(n=>n.textContent.replace(/^\u00a0$/,'')).join('\n'):pre.innerText;})()")
+  $script:job=$web.ExecuteScriptAsync("(()=>{if(location.origin!=='https://codeforces.com'||!['/contest/$cid/submission/$sid','/problemset/submission/$cid/$sid'].includes(location.pathname))return null;const pre=document.querySelector('pre#program-source-text');if(!pre)return null;const lines=[...pre.querySelectorAll('ol > li')];return lines.length?lines.map(n=>n.textContent.replace(/^\u00a0$/,'')).join('\n'):pre.innerText;})()")
   return
  }
  if(!$script:job.IsCompleted){return}
@@ -196,5 +198,6 @@ try {[Windows.Forms.Application]::Run($form)}finally{
  Set-Content .git/stop stop -Encoding ascii
  $timer.Dispose();$scan.Dispose();$form.Dispose();$lock.Dispose()
 }
+
 
 
