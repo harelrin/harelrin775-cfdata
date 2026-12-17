@@ -61,7 +61,7 @@ function Note($msg){Add-Content .git/source.log "$(Get-Date -Format 'MM-dd HH:mm
 function ShowLog {
  if($split.Panel2Collapsed){return}
  $lines=@(foreach($f in '.git/collector.log','.git/source.log'){if(Test-Path $f){Get-Content $f -Encoding utf8 -Tail 120 -ErrorAction SilentlyContinue}})
- $body='运行日志    /    CF DATA' + "`n`n" + (($lines|Sort-Object|Select-Object -Last 150) -join "`n")
+ $body='运行日志    /    CF DATA' + "`n`n" + (( $lines|Where-Object {$_ -match '^\d\d-\d\d'}|Sort-Object|Select-Object -Last 150) -join "`n")
  if($body -ne $script:prevLog -and !$console.SelectionLength){$script:prevLog=$body;$console.Text=$body;$console.SelectionStart=$console.TextLength;$console.ScrollToCaret()}
 }
 Note 'UI  控制面板启动'
@@ -148,12 +148,12 @@ function ScanStep {
   $script:cid=[int]$row.contestId
   $script:ext=if($row.programmingLanguage -match 'C\+\+'){'cpp'}elseif($row.programmingLanguage -match 'Python|PyPy'){'py'}else{'txt'}
   $script:retry[$script:active.FullName]=[datetime]::Now.AddMinutes(15)
-  $script:deadline=[datetime]::Now.AddSeconds(90)
+  $script:deadline=[datetime]::Now.AddSeconds(25)
   $script:msg="正在读取 $sid";Note "GET  $sid"
   $web.Source=[uri]"https://codeforces.com/contest/$cid/submission/$sid"
   $script:next=[datetime]::Now.AddSeconds(2);return
  }
- if([datetime]::Now -gt $script:deadline){$script:active=$null;$script:job=$null;return}
+ if([datetime]::Now -gt $script:deadline){Note "TIMEOUT  $sid  $($web.CoreWebView2.DocumentTitle)";$script:active=$null;$script:job=$null;return}
  if(!$web.CoreWebView2){return}
  if(!$script:job){
   $script:job=$web.ExecuteScriptAsync("(()=>{if(location.origin!=='https://codeforces.com'||location.pathname!=='/contest/$cid/submission/$sid')return null;const pre=document.querySelector('pre#program-source-text');if(!pre)return null;const lines=[...pre.querySelectorAll('ol > li')];return lines.length?lines.map(n=>n.textContent.replace(/^\u00a0$/,'')).join('\n'):pre.innerText;})()")
@@ -196,4 +196,5 @@ try {[Windows.Forms.Application]::Run($form)}finally{
  Set-Content .git/stop stop -Encoding ascii
  $timer.Dispose();$scan.Dispose();$form.Dispose();$lock.Dispose()
 }
+
 

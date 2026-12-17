@@ -34,13 +34,22 @@ function Log($msg){
 function GitRun {
  $old=$ErrorActionPreference
  try{$ErrorActionPreference='Continue';$out=& $git @args 2>&1; $rc=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
- $text=($out|Out-String).Trim() -replace 'https://[^/\s]+@','https://'
+ $text=(($out|ForEach-Object {"$_"}) -join " ").Trim() -replace 'https://[^/\s]+@','https://'
  if($rc){throw "git $($args[0]) [$rc] $text"}
  return $text
 }
 function SyncData {
  $env:GIT_TERMINAL_PROMPT='0'
  if((GitRun branch --show-current) -ne 'main'){throw '当前分支不是 main'}
+  if($script:push){
+  if(!$script:push.HasExited){return}
+  $detail=((Get-Content .git/git.log -Encoding utf8 -Tail 5) -join ' ') -replace 'https://[^/\s]+@','https://'
+  $exit=$script:push.ExitCode
+  $script:push=$null
+  if($exit){$script:retryAt=(Get-Date).AddSeconds(40);throw "git push [$exit] $detail"}
+  Log "OK  $detail"
+  $script:lastState=''
+ }
  $manual=Test-Path .git/push-now
  if($manual){Move-Item .git/push-now .git/push-requested -Force}
  if(GitRun status --porcelain -- recent.json submissions){
@@ -56,8 +65,12 @@ function SyncData {
  if($manual -or ((Test-Path .git/enable-push) -and [int]$ahead -gt 0)){
   Log "PUSH  origin/main  $head  manual=$manual"
   Set-Content .git/sync.txt '正在推送…' -Encoding utf8
-  $report=GitRun push origin main
-  Log "OK  $report"
+  if(!$manual -and $script:retryAt -gt (Get-Date)){Set-Content .git/sync.txt '推送失败，等待重试' -Encoding utf8;return}
+  $opts='push origin main'
+  $proxy=[Net.WebRequest]::GetSystemWebProxy().GetProxy([uri]'https://github.com/')
+  if($proxy.IsLoopback -and $proxy.Scheme -eq 'http'){$opts="-c http.proxy=http://$($proxy.Authority) push origin main"}
+  $script:push=Start-Process -FilePath $git -ArgumentList $opts -NoNewWindow -PassThru -RedirectStandardError .git/git.log
+  return
  }elseif([int]$ahead){$state="本地领先 $ahead 个提交 · 自动推送已关闭"}
  if($state -ne $script:lastState){Log $state;$script:lastState=$state}
  Set-Content .git/sync.txt $state -Encoding utf8
@@ -72,12 +85,13 @@ try {
  try {Poll; if(!$script:healthy){Log "API  轮询正常";$script:healthy=$true}} catch {if($Once){throw};Log "API ERROR  $_";$script:healthy=$false;$next=(Get-Date).AddSeconds(30)}
  if(!$Once){$due=$true}
  }
- if(!$Once -and ($due -or (Test-Path .git/push-now))){
+ if(!$Once -and ($due -or ($script:push -and $script:push.HasExited) -or (Test-Path .git/push-now))){
  $due=$false
  try {SyncData} catch {Log "ERROR  $_"; $script:lastState="";Set-Content .git/sync.txt "同步失败，查看右侧日志" -Encoding utf8}
  }
  if(!$Once){Start-Sleep -Milliseconds 500}
  }while(!$Once -and !(Test-Path .git/stop))
 } finally {$guard.Dispose()}
+
 
 
