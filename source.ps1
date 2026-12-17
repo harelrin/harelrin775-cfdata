@@ -1,7 +1,11 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory=$PSScriptRoot
-$lock=[IO.File]::Open('.git/view.lock','OpenOrCreate','ReadWrite','None')
+try {$lock=[IO.File]::Open('.git/view.lock','OpenOrCreate','ReadWrite','None')}catch{
+ Add-Type -AssemblyName System.Windows.Forms
+ [void][Windows.Forms.MessageBox]::Show('采集窗口正在运行或退出，请稍后再试。','CF Data');exit
+}
+if(Test-Path .git/stop){Move-Item .git/stop .git/stopped -Force}
 Add-Type -AssemblyName System.Windows.Forms
 $runtime="$PSScriptRoot\.git\wv"
 if(!(Test-Path "$runtime/runtimes/win-x64/native/WebView2Loader.dll")){
@@ -42,7 +46,7 @@ $script:login=$false
 $script:retry=@{}
 Button '暂停采集' {
  $script:paused=!$script:paused
- if($script:paused){Set-Content .git/paused 1 -Encoding ascii; $this.Text='恢复采集'}else{if(Test-Path .git/paused){Rename-Item .git/paused resumed -Force};$this.Text='暂停采集'}
+ if($script:paused){Set-Content .git/paused 1 -Encoding ascii; $this.Text='恢复采集'}else{if(Test-Path .git/paused){Move-Item .git/paused .git/resumed -Force};$this.Text='暂停采集'}
 }
 Button '立即推送' {Set-Content .git/push-now 1 -Encoding ascii; $script:msg='等待推送'}
 Button '登录 CF' {$script:login=$true; $web.Source=[uri]'https://codeforces.com/enter'; $script:msg='登录后点击继续抓取'}
@@ -53,7 +57,7 @@ $auto=New-Object Windows.Forms.CheckBox
 $auto.Text='自动推送'
 $auto.Height=34
 $auto.Checked=Test-Path .git/enable-push
-$auto.Add_CheckedChanged({if($auto.Checked){Set-Content .git/enable-push 1 -Encoding ascii}elseif(Test-Path .git/enable-push){Rename-Item .git/enable-push push-disabled -Force}})
+$auto.Add_CheckedChanged({if($auto.Checked){Set-Content .git/enable-push 1 -Encoding ascii}elseif(Test-Path .git/enable-push){Move-Item .git/enable-push .git/push-disabled -Force}})
 $bar.Controls.Add($auto)
 $bar.SetFlowBreak($auto,$true)
 $status=New-Object Windows.Forms.Label
@@ -69,11 +73,11 @@ $timer.Add_Tick({
  $state=if($worker.HasExited){'采集进程已退出'}elseif($script:paused){'已暂停'}else{'每 10 秒轮询'}
  $status.Text="$state   最近成功：$last   源码：$n / $all   $script:msg`r`nGitHub：$sync"
 })
-if(Test-Path .git/paused){Rename-Item .git/paused resumed -Force}
+if(Test-Path .git/paused){Move-Item .git/paused .git/resumed -Force}
 $worker=Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File collect.ps1' -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -PassThru -RedirectStandardError .git/worker-error.txt
 $timer.Start()
 $form.Show()
-$form.Activate()
+$form.TopMost=$true; $form.Activate(); $form.TopMost=$false
 $web.Source=[uri]'https://codeforces.com/'
 function WaitUI($ms){$until=[datetime]::Now.AddMilliseconds($ms); while($form.Visible -and [datetime]::Now -lt $until){[Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 80}}
 $retry=@{}
@@ -110,4 +114,5 @@ while($form.Visible -and !(Test-Path .git/stop)){
  WaitUI 3200
 }
 }finally{Set-Content .git/stop stop -Encoding ascii; $timer.Stop(); $form.Dispose();$lock.Dispose()}
+
 

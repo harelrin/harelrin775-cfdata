@@ -36,7 +36,7 @@ function SyncData {
  }
  $manual=Test-Path .git/push-now
  if($manual -or (Test-Path .git/enable-push)){
- if($manual){Rename-Item .git/push-now push-requested -Force}
+ if($manual){Move-Item .git/push-now .git/push-requested -Force}
  if((& $git branch --show-current) -ne 'main'){throw 'Only main is supported'}
  $env:GIT_TERMINAL_PROMPT='0'
  if($manual -or ((& $git rev-parse HEAD) -ne (& $git rev-parse origin/main))){
@@ -63,3 +63,4 @@ try {
  if(!$Once){Start-Sleep -Milliseconds 500}
  }while(!$Once -and !(Test-Path .git/stop))
 } finally {$guard.Dispose()}
+
