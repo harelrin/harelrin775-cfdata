@@ -34,17 +34,32 @@ function SyncData {
  & $git commit --only -m 'Update harelrin775 submissions' -m 'Co-authored-by: Chatbox <chatbox@chatboxai.com>' -- recent.json submissions
  if($LASTEXITCODE){throw 'git commit failed'}
  }
- if((Test-Path .git/enable-push) -and ((& $git branch --show-current) -eq 'main')){
+ $manual=Test-Path .git/push-now
+ if($manual -or (Test-Path .git/enable-push)){
+ if($manual){Rename-Item .git/push-now push-requested -Force}
+ if((& $git branch --show-current) -ne 'main'){throw 'Only main is supported'}
  $env:GIT_TERMINAL_PROMPT='0'
- if((& $git rev-parse HEAD) -ne (& $git rev-parse origin/main)){ & $git push origin main }
+ if($manual -or ((& $git rev-parse HEAD) -ne (& $git rev-parse origin/main))){
+ Set-Content .git/sync.txt '正在推送…' -Encoding utf8
+ $result=Start-Process -FilePath $git -ArgumentList 'push origin main' -NoNewWindow -Wait -PassThru -RedirectStandardError .git/git.log; $LASTEXITCODE=$result.ExitCode
+ if($LASTEXITCODE){throw '推送失败，请在 GitHub Desktop 检查登录和远端分支'}
+ Set-Content .git/sync.txt "推送成功 $(Get-Date -Format 'MM-dd HH:mm:ss') $(& $git rev-parse --short HEAD)" -Encoding utf8
+ }
  }
 }
 $guard=[IO.File]::Open('.git/poll.lock','OpenOrCreate','ReadWrite','None')
 try {
+ $next=Get-Date
  do {
+ if(($Once -or !(Test-Path .git/paused)) -and (Get-Date) -ge $next){
  $next=(Get-Date).AddSeconds(10)
- try {Poll; if(!$Once){SyncData}} catch {if($Once){throw}; Add-Content .git/poll.log "$(Get-Date) $_" -Encoding utf8; $next=(Get-Date).AddSeconds(30)}
- if(!$Once){Start-Sleep -Milliseconds ([math]::Max(2000,($next-(Get-Date)).TotalMilliseconds))}
+ try {Poll} catch {if($Once){throw};Add-Content .git/poll.log "$(Get-Date) $_" -Encoding utf8;$next=(Get-Date).AddSeconds(30)}
+ if(!$Once){$due=$true}
+ }
+ if(!$Once -and ($due -or (Test-Path .git/push-now))){
+ $due=$false
+ try {SyncData} catch {Set-Content .git/sync.txt "$(Get-Date -Format HH:mm:ss) $_" -Encoding utf8}
+ }
+ if(!$Once){Start-Sleep -Milliseconds 500}
  }while(!$Once -and !(Test-Path .git/stop))
 } finally {$guard.Dispose()}
-
