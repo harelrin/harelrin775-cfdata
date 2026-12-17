@@ -24,6 +24,11 @@ $web.Dock='Fill'
 $props=New-Object Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties
 $props.UserDataFolder="$PSScriptRoot\.git\webprofile"
 $web.CreationProperties=$props
+$web.Add_NavigationCompleted({
+ if($web.Source.AbsoluteUri -match '^https://codeforces\.com/enter(?:[/?]|$)'){
+  [void]$web.ExecuteScriptAsync('(()=>{const c=document.querySelector(''input[type=checkbox][name=remember],input#remember'');if(c&&!c.checked)c.click()})()')
+ }
+})
 $grid=New-Object Windows.Forms.TableLayoutPanel
 $grid.Dock='Fill'
 $grid.ColumnCount=1
@@ -39,12 +44,32 @@ $split.SplitterDistance=780
 $split.SplitterWidth=6
 $split.BackColor=[Drawing.Color]::FromArgb(56,78,106)
 $grid.Controls.Add($split,0,1)
-$split.Panel1.Controls.Add($web)
+. "$PSScriptRoot\archive.ps1"
+$desk=New-Object Windows.Forms.SplitContainer
+$desk.Dock='Fill';$desk.Width=1500;$desk.SplitterDistance=620;$desk.SplitterWidth=5
+$split.Panel1.Controls.Add($desk)
+$desk.Panel1.Controls.Add($web)
+$profile=New-Object Microsoft.Web.WebView2.WinForms.WebView2
+$profile.CreationProperties=$props
+$profile.Dock='Fill'
+$desk.Panel2.Controls.Add($profile)
+$profileUrl='https://codeforces.com/profile/harelrin775'
+function FitProfile {
+ if($profile.Width -gt 100 -and $profile.Height -gt 100){$profile.ZoomFactor=[math]::Max(0.35,[math]::Min(1.0,[math]::Min($profile.Width/1050.0,$profile.Height/1450.0)))}
+}
+$profile.Add_SizeChanged({FitProfile})
+$profile.Add_NavigationCompleted({
+ if($profile.Source.AbsoluteUri -eq $profileUrl){
+ $script:authProbe=$profile.ExecuteScriptAsync('!!document.querySelector(''a[href*="/logout"]'')')
+ [void]$profile.ExecuteScriptAsync("(()=>{if(!document.querySelector('.userbox'))return;const css=document.createElement('style');css.textContent='#header,.menu-box,#sidebar,#footer{display:none!important} #pageContent{margin:0!important;width:100%!important}';document.head.append(css);window.dispatchEvent(new Event('resize'));})();")
+ }
+})
+$form.WindowState='Maximized'
 $console=New-Object Windows.Forms.RichTextBox
 $console.ReadOnly=$true
 $console.BorderStyle='None'
 $console.Dock='Fill'
-$console.Font=New-Object Drawing.Font('Consolas',10.5)
+$console.Font=New-Object Drawing.Font('Cascadia Code',12)
 $console.BackColor=[Drawing.Color]::FromArgb(30,30,30)
 $console.ForeColor=[Drawing.Color]::Gainsboro
 $split.Panel2.Padding=10
@@ -104,6 +129,8 @@ Button '立即推送' {Set-Content .git/push-now 1 -Encoding ascii; $script:msg=
 Button '登录 CF' {$script:login=$true; $script:restart=$true; $web.Source=[uri]'https://codeforces.com/enter'; $script:msg='登录后点击继续抓取'}
 Button '继续抓取' {$script:login=$false;$script:retry=@{};$script:restart=$true;$script:msg='继续抓取'}
 Button '用 Edge 查看' {if($web.Source -and $web.Source.Host -eq 'codeforces.com'){Start-Process msedge.exe -ArgumentList $web.Source.AbsoluteUri}}
+Button '本地代码库' {OpenArchive}
+Button '我的主页' {$profile.Source=[uri]$profileUrl;FitProfile}
 Button '打开仓库' {Start-Process explorer.exe -ArgumentList ('"'+$PSScriptRoot+'"')}
 $auto=New-Object Windows.Forms.CheckBox
 $auto.Text='自动推送'
@@ -120,6 +147,7 @@ $bar.Controls.Add($status)
 $timer=New-Object Windows.Forms.Timer
 $timer.Interval=1200
 $timer.Add_Tick({
+ if($script:authProbe -and $script:authProbe.IsCompleted){Note "PROFILE  $($profile.CoreWebView2.DocumentTitle)  signedIn=$($script:authProbe.Result)";$script:authProbe=$null}
  ShowLog
  $last=if(Test-Path .git/last-poll.txt){(Get-Item .git/last-poll.txt).LastWriteTime.ToString('MM-dd HH:mm:ss')}
  $n=@(Get-ChildItem submissions/*/source.* | Where-Object {$_.Extension -ne '.cpp' -or (Test-Path "$($_.DirectoryName)/original.txt")}).Count
@@ -139,7 +167,24 @@ $scan.Interval=250
 function ScanStep {
  if(Test-Path .git/stop){$form.Close();return}
  if($script:restart){$script:job=$null;$script:active=$null;$script:restart=$false;$script:next=[datetime]::MinValue}
- if($script:paused -or $script:login -or [datetime]::Now -lt $script:next){return}
+ if($script:paused){return}
+ if($web.CoreWebView2 -and $web.Source.Host -eq 'codeforces.com'){
+  $enter=$web.Source.AbsolutePath -match '^/enter(/|$)'
+  $challenge=$web.CoreWebView2.DocumentTitle -match 'Just a moment|请稍候|稍等片刻|Checking your browser'
+  if($enter -or $challenge -or $script:login){
+   if(!$script:waiting){Note 'WAIT  等待网站验证或登录';$script:waiting=$true}
+   $script:msg=if($challenge){'请在左侧完成网站验证'}else{'登录时勾选记住我'}
+   $script:deadline=[datetime]::Now.AddSeconds(25)
+   if(!$challenge -and !$enter -and $script:loginCheck -and $script:loginCheck.IsCompleted -and $script:loginCheck.Result -eq 'true'){
+    $script:login=$false;$script:waiting=$false;$script:restart=$true;$script:retry=@{};$script:loginCheck=$null;$profile.Reload();Note 'LOGIN  已识别登录状态，恢复抓取';return
+   }
+   if(!$challenge -and !$enter -and (!$script:loginCheck -or $script:loginCheck.IsCompleted)){$script:loginCheck=$web.ExecuteScriptAsync('!!document.querySelector(''a[href*="/logout"]'')')}
+   if($enter){$script:login=$true;$script:loginCheck=$null}
+   return
+  }
+  if($script:waiting){$script:waiting=$false;$script:msg='验证页面已通过'}
+ }
+ if($script:login -or [datetime]::Now -lt $script:next){return}
  if(!$script:active){
   $script:active=Get-ChildItem submissions/*/metadata.json | Sort-Object FullName -Descending | Where-Object {(!(Test-Path "$($_.DirectoryName)/source.*") -or ((Test-Path "$($_.DirectoryName)/source.cpp") -and !(Test-Path "$($_.DirectoryName)/original.txt"))) -and $script:retry[$_.FullName] -lt [datetime]::Now} | Select-Object -First 1
   if(!$script:active){$script:msg='等待新提交或重试';$script:next=[datetime]::Now.AddSeconds(4);return}
@@ -192,12 +237,14 @@ $scan.Add_Tick({
  try {ScanStep} catch {$script:msg=$_.Exception.Message; Note "ERROR  $sid  $script:msg";$script:job=$null;$script:active=$null;$script:next=[datetime]::Now.AddSeconds(4)}
  finally {if(!$form.IsDisposed){$scan.Start()}}
 })
-$form.Add_Shown({$timer.Start();$scan.Start();$form.Activate()})
+$form.Add_Shown({$split.SplitterDistance=[math]::Max(400,$split.Width-365);$desk.SplitterDistance=[int]($desk.Width*0.43);FitProfile;$profile.Source=[uri]$profileUrl;$web.Source=[uri]$profileUrl;$script:next=[datetime]::Now.AddSeconds(5);Note "FONT  $($console.Font.Name) $($console.Font.Size)";$timer.Start();$scan.Start();$form.Activate()})
 $form.Add_FormClosing({$scan.Stop();$timer.Stop()})
 try {[Windows.Forms.Application]::Run($form)}finally{
  Set-Content .git/stop stop -Encoding ascii
  $timer.Dispose();$scan.Dispose();$form.Dispose();$lock.Dispose()
 }
+
+
 
 
 
