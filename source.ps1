@@ -24,35 +24,30 @@ $web.Dock='Fill'
 $props=New-Object Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties
 $props.UserDataFolder="$PSScriptRoot\.git\webprofile"
 $web.CreationProperties=$props
-$web.Add_NavigationCompleted({
- if($web.Source.AbsoluteUri -match '^https://codeforces\.com/enter(?:[/?]|$)'){
-  [void]$web.ExecuteScriptAsync('(()=>{const c=document.querySelector(''input[type=checkbox][name=remember],input#remember'');if(c&&!c.checked)c.click()})()')
- }
-})
 $grid=New-Object Windows.Forms.TableLayoutPanel
 $grid.Dock='Fill'
 $grid.ColumnCount=1
-$grid.RowCount=2
+$grid.RowCount=3
+[void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('AutoSize')))
 [void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('AutoSize')))
 [void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
-$form.Controls.Add($grid)
+$desk=New-Object Windows.Forms.SplitContainer
+$desk.Dock='Fill';$desk.Width=1400;$desk.SplitterDistance=615;$desk.SplitterWidth=6
+$desk.Panel1MinSize=280;$desk.Panel2MinSize=450
+$desk.BackColor=[Drawing.Color]::FromArgb(56,78,106)
+$form.Controls.Add($desk)
+$desk.Panel2.Controls.Add($grid)
 $web.Margin=0
 $split=New-Object Windows.Forms.SplitContainer
-$split.Dock='Fill'
-$split.Width=1200
-$split.SplitterDistance=780
-$split.SplitterWidth=6
-$split.BackColor=[Drawing.Color]::FromArgb(56,78,106)
-$grid.Controls.Add($split,0,1)
+$split.Dock='Fill';$split.Orientation='Horizontal';$split.Height=700;$split.SplitterDistance=510;$split.SplitterWidth=6
+$split.BackColor=$desk.BackColor
+$split.Panel1.Controls.Add($web)
+$grid.Controls.Add($split,0,2)
 . "$PSScriptRoot\archive.ps1"
-$desk=New-Object Windows.Forms.SplitContainer
-$desk.Dock='Fill';$desk.Width=1500;$desk.SplitterDistance=620;$desk.SplitterWidth=5
-$split.Panel1.Controls.Add($desk)
-$desk.Panel1.Controls.Add($web)
 $profile=New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $profile.CreationProperties=$props
 $profile.Dock='Fill'
-$desk.Panel2.Controls.Add($profile)
+$desk.Panel1.Controls.Add($profile)
 $profileUrl='https://codeforces.com/profile/harelrin775'
 function FitProfile {
  if($profile.Width -gt 100 -and $profile.Height -gt 100){$profile.ZoomFactor=[math]::Max(0.35,[math]::Min(1.0,[math]::Min($profile.Width/1050.0,$profile.Height/1450.0)))}
@@ -60,7 +55,6 @@ function FitProfile {
 $profile.Add_SizeChanged({FitProfile})
 $profile.Add_NavigationCompleted({
  if($profile.Source.AbsoluteUri -eq $profileUrl){
- $script:authProbe=$profile.ExecuteScriptAsync('!!document.querySelector(''a[href*="/logout"]'')')
  [void]$profile.ExecuteScriptAsync("(()=>{if(!document.querySelector('.userbox'))return;const css=document.createElement('style');css.textContent='#header,.menu-box,#sidebar,#footer{display:none!important} #pageContent{margin:0!important;width:100%!important}';document.head.append(css);window.dispatchEvent(new Event('resize'));})();")
  }
 })
@@ -120,14 +114,72 @@ function Button($title,$action){
 }
 $script:paused=$false
 $script:login=$false
+$script:googleTried=$false
 $script:retry=@{}
+$cfEnter=[uri]'https://codeforces.com/enter'
+$cfGoogle=[uri]'https://codeforces.com/enter/Gmail'
+function StartLogin([bool]$useGoogle){
+ $script:login=$true
+ $script:googleTried=!$useGoogle
+ $script:restart=$true
+ $script:loginCheck=$null
+ $script:msg='正在右侧打开 Codeforces 登录页'
+ $web.Source=$cfEnter
+ Note "LOGIN  打开登录页，尝试 Gmail=$useGoogle"
+}
+function FinishLogin {
+ $script:login=$false
+ $script:loginCheck=$null
+ $script:waiting=$false
+ $script:restart=$true
+ $script:retry=@{}
+ $script:msg='已登录，恢复抓取'
+ if($profile.Source -eq [uri]$profileUrl){$profile.Reload()}else{$profile.Source=[uri]$profileUrl}
+ Note 'LOGIN  Codeforces 已登录，重新排队抓取源码'
+}
+$authScript=@'
+(() => {
+  if (location.origin !== 'https://codeforces.com' || document.readyState === 'loading') return null;
+  if (document.querySelector('a[href*="/logout"]')) return 'signed-in';
+  if (!/^\/enter\/?$/.test(location.pathname)) return 'other';
+  const remember = document.querySelector('input[type=checkbox][name=remember], input[type=checkbox]#remember');
+  if (remember && !remember.checked) remember.click();
+  return document.querySelector('a[href="/enter/Gmail"], a[href="https://codeforces.com/enter/Gmail"]') ? 'gmail' : 'enter';
+})()
+'@
+$web.Add_NavigationStarting({$script:loginCheck=$null})
+function UpdateLogin([uri]$page){
+ if(!$script:loginCheck){$script:loginCheck=$web.ExecuteScriptAsync($authScript);return}
+ if(!$script:loginCheck.IsCompleted){return}
+ $result=if(!$script:loginCheck.IsFaulted -and !$script:loginCheck.IsCanceled){$script:loginCheck.Result}
+ $script:loginCheck=$null
+ switch($result){
+  '"signed-in"' {FinishLogin;return}
+  '"gmail"' {
+   if(!$script:googleTried -and $page.AbsolutePath -match '^/enter/?$'){
+    $script:googleTried=$true
+    $script:msg='正在从 Codeforces 跳转到 Google 登录'
+    Note 'LOGIN  选择 Codeforces 的 Gmail 登录入口'
+    $web.Source=$cfGoogle
+    return
+   }
+  }
+ }
+ if($page.AbsolutePath -match '^/enter/?$'){
+  $script:msg=if($script:googleTried){'可在右侧手动登录 Codeforces，或点「Gmail 登录」重试'}else{'等待右侧登录页加载 Gmail 入口；也可点「手动登录」'}
+ }else{$script:msg='等待第三方登录返回；如未登录，可点「手动登录」'}
+}
 Button '暂停采集' {
  $script:paused=!$script:paused; $script:restart=$true; $script:retry=@{}
  if($script:paused){Set-Content .git/paused 1 -Encoding ascii; $this.Text='恢复采集'}else{if(Test-Path .git/paused){Move-Item .git/paused .git/resumed -Force};$this.Text='暂停采集'}
 }
 Button '立即推送' {Set-Content .git/push-now 1 -Encoding ascii; $script:msg='等待推送'}
-Button '登录 CF' {$script:login=$true; $script:restart=$true; $web.Source=[uri]'https://codeforces.com/enter'; $script:msg='登录后点击继续抓取'}
-Button '继续抓取' {$script:login=$false;$script:retry=@{};$script:restart=$true;$script:msg='继续抓取'}
+Button 'Gmail 登录' {StartLogin $true}
+Button '手动登录' {StartLogin $false}
+Button '继续抓取' {
+ if($script:login){$web.Source=[uri]'about:blank';$script:googleTried=$true}
+ $script:login=$false;$script:loginCheck=$null;$script:retry=@{};$script:restart=$true;$script:msg='继续抓取'
+}
 Button '用 Edge 查看' {if($web.Source -and $web.Source.Host -eq 'codeforces.com'){Start-Process msedge.exe -ArgumentList $web.Source.AbsoluteUri}}
 Button '本地代码库' {OpenArchive}
 Button '我的主页' {$profile.Source=[uri]$profileUrl;FitProfile}
@@ -140,14 +192,12 @@ $auto.Add_CheckedChanged({if($auto.Checked){Set-Content .git/enable-push 1 -Enco
 Button '收起日志' {$split.Panel2Collapsed=!$split.Panel2Collapsed;$this.Text=if($split.Panel2Collapsed){'查看日志'}else{'收起日志'}}
 $auto.ForeColor=[Drawing.Color]::Aquamarine
 $bar.Controls.Add($auto)
-$bar.SetFlowBreak($auto,$true)
 $status=New-Object Windows.Forms.Label
-$status.Size=New-Object Drawing.Size(900,49)
-$bar.Controls.Add($status)
+$status.Dock='Fill';$status.AutoSize=$true;$status.Margin=New-Object Windows.Forms.Padding(8,1,8,5)
+$grid.Controls.Add($status,0,1)
 $timer=New-Object Windows.Forms.Timer
 $timer.Interval=1200
 $timer.Add_Tick({
- if($script:authProbe -and $script:authProbe.IsCompleted){Note "PROFILE  $($profile.CoreWebView2.DocumentTitle)  signedIn=$($script:authProbe.Result)";$script:authProbe=$null}
  ShowLog
  $last=if(Test-Path .git/last-poll.txt){(Get-Item .git/last-poll.txt).LastWriteTime.ToString('MM-dd HH:mm:ss')}
  $n=@(Get-ChildItem submissions/*/source.* | Where-Object {$_.Extension -ne '.cpp' -or (Test-Path "$($_.DirectoryName)/original.txt")}).Count
@@ -167,24 +217,31 @@ $scan.Interval=250
 function ScanStep {
  if(Test-Path .git/stop){$form.Close();return}
  if($script:restart){$script:job=$null;$script:active=$null;$script:restart=$false;$script:next=[datetime]::MinValue}
- if($script:paused){return}
- if($web.CoreWebView2 -and $web.Source.Host -eq 'codeforces.com'){
-  $enter=$web.Source.AbsolutePath -match '^/enter(/|$)'
-  $challenge=$web.CoreWebView2.DocumentTitle -match 'Just a moment|请稍候|稍等片刻|Checking your browser'
-  if($enter -or $challenge -or $script:login){
-   if(!$script:waiting){Note 'WAIT  等待网站验证或登录';$script:waiting=$true}
-   $script:msg=if($challenge){'请在左侧完成网站验证'}else{'登录时勾选记住我'}
-   $script:deadline=[datetime]::Now.AddSeconds(25)
-   if(!$challenge -and !$enter -and $script:loginCheck -and $script:loginCheck.IsCompleted -and $script:loginCheck.Result -eq 'true'){
-    $script:login=$false;$script:waiting=$false;$script:restart=$true;$script:retry=@{};$script:loginCheck=$null;$profile.Reload();Note 'LOGIN  已识别登录状态，恢复抓取';return
+ if($web.CoreWebView2 -and $web.Source -and $web.Source.Scheme -eq 'https'){
+  $page=$web.Source
+  if($page.Host -eq 'codeforces.com'){
+   $enter=$page.AbsolutePath -match '^/enter(/|$)'
+   $challenge=$web.CoreWebView2.DocumentTitle -match 'Just a moment|请稍候|稍等片刻|Checking your browser'
+   if($challenge){
+    if(!$script:waiting){Note 'WAIT  等待网站验证';$script:waiting=$true}
+    $script:msg='请在右侧完成 Codeforces 网站验证'
+    $script:deadline=[datetime]::Now.AddSeconds(25)
+    return
    }
-   if(!$challenge -and !$enter -and (!$script:loginCheck -or $script:loginCheck.IsCompleted)){$script:loginCheck=$web.ExecuteScriptAsync('!!document.querySelector(''a[href*="/logout"]'')')}
-   if($enter){$script:login=$true;$script:loginCheck=$null}
+   if($script:waiting){$script:waiting=$false;$script:msg='验证页面已通过'}
+   if($enter -and !$script:login -and $script:active){
+    $script:login=$true
+    $script:loginCheck=$null
+    Note 'LOGIN  抓取页要求登录'
+   }
+   if($script:login){UpdateLogin $page;return}
+  }elseif($script:login -and $page.Host -eq 'accounts.google.com'){
+   $script:loginCheck=$null
+   $script:msg=if($page.AbsolutePath -match '/error(?:/|$)'){'Google 返回登录错误；可点「手动登录」改用 CF 账号密码'}else{'请在右侧完成 Google 账号选择或验证'}
    return
   }
-  if($script:waiting){$script:waiting=$false;$script:msg='验证页面已通过'}
  }
- if($script:login -or [datetime]::Now -lt $script:next){return}
+ if($script:login -or $script:paused -or [datetime]::Now -lt $script:next){return}
  if(!$script:active){
   $script:active=Get-ChildItem submissions/*/metadata.json | Sort-Object FullName -Descending | Where-Object {(!(Test-Path "$($_.DirectoryName)/source.*") -or ((Test-Path "$($_.DirectoryName)/source.cpp") -and !(Test-Path "$($_.DirectoryName)/original.txt"))) -and $script:retry[$_.FullName] -lt [datetime]::Now} | Select-Object -First 1
   if(!$script:active){$script:msg='等待新提交或重试';$script:next=[datetime]::Now.AddSeconds(4);return}
@@ -237,7 +294,14 @@ $scan.Add_Tick({
  try {ScanStep} catch {$script:msg=$_.Exception.Message; Note "ERROR  $sid  $script:msg";$script:job=$null;$script:active=$null;$script:next=[datetime]::Now.AddSeconds(4)}
  finally {if(!$form.IsDisposed){$scan.Start()}}
 })
-$form.Add_Shown({$split.SplitterDistance=[math]::Max(400,$split.Width-365);$desk.SplitterDistance=[int]($desk.Width*0.43);FitProfile;$profile.Source=[uri]$profileUrl;$web.Source=[uri]$profileUrl;$script:next=[datetime]::Now.AddSeconds(5);Note "FONT  $($console.Font.Name) $($console.Font.Size)";$timer.Start();$scan.Start();$form.Activate()})
+$form.Add_Shown({
+ $desk.SplitterDistance=[math]::Min([int]($desk.Width*0.44),$desk.Width-$desk.Panel2MinSize-$desk.SplitterWidth)
+ $split.SplitterDistance=[int]($split.Height*0.73)
+ FitProfile;$profile.Source=[uri]$profileUrl
+ StartLogin $true
+ Note "FONT  $($console.Font.Name) $($console.Font.Size)"
+ $timer.Start();$scan.Start();$form.Activate()
+})
 $form.Add_FormClosing({$scan.Stop();$timer.Stop()})
 try {[Windows.Forms.Application]::Run($form)}finally{
  Set-Content .git/stop stop -Encoding ascii
