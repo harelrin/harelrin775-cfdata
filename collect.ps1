@@ -26,41 +26,58 @@ function Poll {
  Save 'recent.json' $doc.result
  [IO.File]::WriteAllText('.git/last-poll.txt',(Get-Date -Format o),$utf)
 }
-function SyncData {
- $changes=& $git status --porcelain -- recent.json submissions
- if($changes){
- & $git add -- recent.json submissions
- if($LASTEXITCODE){throw 'git add failed'}
- & $git commit --only -m 'Update harelrin775 submissions' -m 'Co-authored-by: Chatbox <chatbox@chatboxai.com>' -- recent.json submissions
- if($LASTEXITCODE){throw 'git commit failed'}
- }
- $manual=Test-Path .git/push-now
- if($manual -or (Test-Path .git/enable-push)){
- if($manual){Move-Item .git/push-now .git/push-requested -Force}
- if((& $git branch --show-current) -ne 'main'){throw 'Only main is supported'}
- $env:GIT_TERMINAL_PROMPT='0'
- if($manual -or ((& $git rev-parse HEAD) -ne (& $git rev-parse origin/main))){
- Set-Content .git/sync.txt '正在推送…' -Encoding utf8
- $result=Start-Process -FilePath $git -ArgumentList 'push origin main' -NoNewWindow -Wait -PassThru -RedirectStandardError .git/git.log; $LASTEXITCODE=$result.ExitCode
- if($LASTEXITCODE){throw '推送失败，请在 GitHub Desktop 检查登录和远端分支'}
- Set-Content .git/sync.txt "推送成功 $(Get-Date -Format 'MM-dd HH:mm:ss') $(& $git rev-parse --short HEAD)" -Encoding utf8
- }
- }
+function Log($msg){
+ $line="$(Get-Date -Format 'MM-dd HH:mm:ss')  $msg"
+ if((Test-Path .git/collector.log) -and (Get-Item .git/collector.log).Length -gt 2MB){Move-Item .git/collector.log .git/collector.old -Force}
+ Add-Content .git/collector.log $line -Encoding utf8
 }
+function GitRun {
+ $old=$ErrorActionPreference
+ try{$ErrorActionPreference='Continue';$out=& $git @args 2>&1; $rc=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
+ $text=($out|Out-String).Trim() -replace 'https://[^/\s]+@','https://'
+ if($rc){throw "git $($args[0]) [$rc] $text"}
+ return $text
+}
+function SyncData {
+ $env:GIT_TERMINAL_PROMPT='0'
+ if((GitRun branch --show-current) -ne 'main'){throw '当前分支不是 main'}
+ $manual=Test-Path .git/push-now
+ if($manual){Move-Item .git/push-now .git/push-requested -Force}
+ if(GitRun status --porcelain -- recent.json submissions){
+  [void](GitRun add -- recent.json submissions)
+  if(GitRun diff --cached --name-only -- recent.json submissions){
+   $report=GitRun commit --only -m 'Update harelrin775 submissions' -m 'Co-authored-by: Chatbox <chatbox@chatboxai.com>' -- recent.json submissions
+   Log "COMMIT  $report"
+  }
+ }
+ $head=GitRun rev-parse --short HEAD
+ $ahead=GitRun rev-list --count origin/main..HEAD
+ $state="已同步  $head"
+ if($manual -or ((Test-Path .git/enable-push) -and [int]$ahead -gt 0)){
+  Log "PUSH  origin/main  $head  manual=$manual"
+  Set-Content .git/sync.txt '正在推送…' -Encoding utf8
+  $report=GitRun push origin main
+  Log "OK  $report"
+ }elseif([int]$ahead){$state="本地领先 $ahead 个提交 · 自动推送已关闭"}
+ if($state -ne $script:lastState){Log $state;$script:lastState=$state}
+ Set-Content .git/sync.txt $state -Encoding utf8
+}
+Log 'START  harelrin775'
 $guard=[IO.File]::Open('.git/poll.lock','OpenOrCreate','ReadWrite','None')
 try {
  $next=Get-Date
  do {
  if(($Once -or !(Test-Path .git/paused)) -and (Get-Date) -ge $next){
  $next=(Get-Date).AddSeconds(10)
- try {Poll} catch {if($Once){throw};Add-Content .git/poll.log "$(Get-Date) $_" -Encoding utf8;$next=(Get-Date).AddSeconds(30)}
+ try {Poll; if(!$script:healthy){Log "API  轮询正常";$script:healthy=$true}} catch {if($Once){throw};Log "API ERROR  $_";$script:healthy=$false;$next=(Get-Date).AddSeconds(30)}
  if(!$Once){$due=$true}
  }
  if(!$Once -and ($due -or (Test-Path .git/push-now))){
  $due=$false
- try {SyncData} catch {Set-Content .git/sync.txt "$(Get-Date -Format HH:mm:ss) $_" -Encoding utf8}
+ try {SyncData} catch {Log "ERROR  $_"; $script:lastState="";Set-Content .git/sync.txt "同步失败，查看右侧日志" -Encoding utf8}
  }
  if(!$Once){Start-Sleep -Milliseconds 500}
  }while(!$Once -and !(Test-Path .git/stop))
 } finally {$guard.Dispose()}
+
 
