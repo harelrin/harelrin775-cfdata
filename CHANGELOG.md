@@ -6,6 +6,33 @@
 - 调整双页布局：左侧显示个人主页，右侧作为采集主界面。
 - 验证：Gmail 登录后成功补抓提交 `402576245`。
 
+### 运行内核与代码架构
+
+CF Data 是用 **Windows PowerShell + .NET Windows Forms（WinForms）** 编写的桌面程序。界面、登录和源码采集由主进程负责，API 轮询和 Git 同步由另一个 PowerShell 进程负责。两者通过本地文件交换数据，不需要数据库或本地 Web 服务。
+
+**浏览器内核**是基于 Chromium 的 Microsoft Edge WebView2。左侧 `$profile` 显示个人主页，右侧 `$web` 负责登录和访问提交详情。两个控件共用 `.git/webprofile`，可以共享站点登录状态，但不等于复用外部 Edge 的登录，也不保证会话永不过期。本地代码库使用原生 WinForms 控件，不通过浏览器渲染。
+
+```text
+start.cmd（可选） → CF Data.vbs → powershell.exe -STA → source.ps1
+    ├─ 左侧 WebView2：个人主页
+    ├─ 右侧 WebView2：登录 → 提交详情 → 提取源码 → C++ 排版
+    ├─ 同进程加载 archive.ps1：读取本地归档 → 提交列表与代码预览
+    └─ 启动后台 powershell.exe → collect.ps1
+        ├─ curl → user.status → recent.json 与各提交的 metadata.json
+        └─ Git → 提交归档变化 → 独立 git push 进程 → origin/main
+```
+
+| 代码入口 | 职责与调用关系 |
+| --- | --- |
+| `CF Data.vbs`、`start.cmd` | 启动器将工作目录设为仓库根目录，隐藏控制台并以 STA 模式启动主窗口。 |
+| `source.ps1` | `Application.Run` 驱动窗口消息循环。`StartLogin`、`UpdateLogin`、`FinishLogin` 管理登录；`ScanStep` 通过 `ExecuteScriptAsync` 读取页面 DOM，检查提交路径并保存源码。扫描计时器间隔 250 毫秒，状态与日志刷新间隔 1.2 秒；两者都不是 API 请求频率。 |
+| `collect.ps1` | `Poll` 每 10 秒查询最近 10 条提交，`Save` 仅在内容变化时更新 JSON。`SyncData` 检查归档差异、提交并按开关或手动请求推送。推送在独立进程中执行，网络等待不阻塞下一轮 API 轮询。 |
+| `archive.ps1` | 主脚本直接加载其函数。`OpenArchive` 创建窗口，`FillArchive` 枚举已有源码并关联元数据，`ReadSelection` 在原始版与格式化版之间切换。 |
+
+**一条提交如何进入仓库：** 后台先写 `submissions/<id>/metadata.json`，主窗口据此查找缺失源码并访问详情页。C++ 的网页提取版保存为 `original.txt`，另用 `clang-format` 按 `.clang-format` 生成 Allman 风格的 `source.cpp`。后台下一次检查到文件变化时再提交。因此，同一条 CF 提交的元数据和源码可能分两次进入 Git；等待登录期间，公开 API 仍可独立更新。
+
+**进程协调：** `.git/` 下的 `view.lock` 和 `poll.lock` 分别防止主窗口和后台重复运行。`paused`、`stop` 传递暂停与停止信号，`enable-push` 保存自动推送开关，`push-now` 是一次性推送请求。这些本机状态不随 Git 同步。
+
 ## beta1.0 · 2026-12-17
 
 首个 Windows 桌面版。为 harelrin775 归档 Codeforces 提交，保留 AC 和失败记录，便于按提交编号对照修改过程。版本基线见 Git 标签 `beta1.0`，之后的自动归档继续写入 `main`。
