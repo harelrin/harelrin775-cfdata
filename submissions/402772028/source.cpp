@@ -1,3 +1,4 @@
+// CF: 681C 2026-12-19T05:35:39Z TIME_LIMIT_EXCEEDED 1000ms 0KiB
 // start 10.59 pause 11.30
 #include <iostream>
 #include <string>

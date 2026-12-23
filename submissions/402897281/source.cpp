@@ -1,3 +1,4 @@
+// CF: 3C 2026-12-20T06:10:15Z OK 92ms 0KiB
 #include <iostream>
 #include <string>
 #include <cmath>

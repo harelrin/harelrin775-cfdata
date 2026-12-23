@@ -1,3 +1,4 @@
+// CF: 704A 2026-12-19T08:13:05Z TIME_LIMIT_EXCEEDED 2000ms 15900KiB
 // 3:45 new idea
 #include <iostream>
 #include <unordered_map>

@@ -1,6 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory=$PSScriptRoot
+. "$PSScriptRoot/submission-format.ps1"
 try {$lock=[IO.File]::Open('.git/view.lock','OpenOrCreate','ReadWrite','None')}catch{
  Add-Type -AssemblyName System.Windows.Forms
  [void][Windows.Forms.MessageBox]::Show('采集窗口正在运行或退出，请稍后再试。','CF Data');exit
@@ -271,19 +272,20 @@ function ScanStep {
  $code=$raw|ConvertFrom-Json
  if([string]::IsNullOrWhiteSpace($code)){return}
  $dst="$($script:active.DirectoryName)/source.$ext"
- $tmp="$PSScriptRoot\.git\source-$sid.tmp"
- [IO.File]::WriteAllText($tmp,$code,(New-Object Text.UTF8Encoding($false)))
+ $formatted=$code
  if($ext -eq 'cpp'){
   if($code -notmatch "`n" -and $code -match '#include.*(#include|main\s*\()'){throw '无法识别源码换行，等待重试'}
   if(!$fmt){throw '未找到 clang-format'}
   $temp="$PSScriptRoot\.git\fmt-$sid.cpp"
-  [IO.File]::Copy($tmp,$temp,$true)
+  [IO.File]::WriteAllText($temp,$code,(New-Object Text.UTF8Encoding($false)))
   & $fmt -i "--style=file:$PSScriptRoot\.clang-format" $temp
   if($LASTEXITCODE){throw 'clang-format 失败'}
   $original="$($script:active.DirectoryName)/original.txt"
-  if(!(Test-Path $original)){[IO.File]::Copy($tmp,$original)}
-  [IO.File]::Copy($temp,$dst,$true)
- }else{[IO.File]::Move($tmp,$dst)}
+  if(!(Test-Path $original)){Write-CfArchiveText $original $code}
+  $formatted=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($temp))
+ }
+ $row=Get-Content -LiteralPath $script:active.FullName -Raw -Encoding utf8|ConvertFrom-Json
+ Write-CfArchiveText $dst (Add-CfSourceHeader $formatted ".$ext" $row)
  Note "SOURCE  $sid  $ext  $($code.Length) chars"
  $script:msg="已保存 $sid"
  $script:active=$null

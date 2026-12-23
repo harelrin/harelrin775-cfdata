@@ -1,3 +1,4 @@
+// CF: 2091A 2026-12-22T10:41:48Z OK 140ms 0KiB
 #include <iostream>
 #include <map>
 

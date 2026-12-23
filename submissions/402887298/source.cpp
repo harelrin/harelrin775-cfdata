@@ -1,3 +1,4 @@
+// CF: 24B 2026-12-20T03:42:51Z RUNTIME_ERROR 30ms 0KiB
 // f1 champions
 #include <iostream>
 #include <string>

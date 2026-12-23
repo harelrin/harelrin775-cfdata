@@ -1,3 +1,4 @@
+// CF: 9A 2026-12-17T11:38:24Z WRONG_ANSWER 62ms 0KiB
 #include <iostream>
 // start 7.28
 

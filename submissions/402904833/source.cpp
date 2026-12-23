@@ -1,3 +1,4 @@
+// CF: 978F 2026-12-20T07:29:50Z TIME_LIMIT_EXCEEDED 3000ms 138000KiB
 #include <iostream>
 #include <vector>
 #include <unordered_map>

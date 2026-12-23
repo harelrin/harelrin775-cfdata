@@ -1,3 +1,4 @@
+// CF: 580A 2026-12-20T08:57:42Z OK 187ms 0KiB
 #include <iostream>
 #include <vector>
 

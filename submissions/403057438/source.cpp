@@ -1,3 +1,4 @@
+// CF: 2036D 2026-12-21T11:35:40Z OK 62ms 10200KiB
 #include <iostream>
 #include <vector>
 #include <string>

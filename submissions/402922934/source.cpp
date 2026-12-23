@@ -1,3 +1,4 @@
+// CF: 1676E 2026-12-20T09:57:27Z TIME_LIMIT_EXCEEDED 3500ms 0KiB
 #include <iostream>
 #include <algorithm>
 #include <vector>

@@ -1,3 +1,4 @@
+// CF: 75B 2026-12-22T07:40:18Z WRONG_ANSWER 30ms 0KiB
 #include <iostream>
 #include <string>
 #include <unordered_map>

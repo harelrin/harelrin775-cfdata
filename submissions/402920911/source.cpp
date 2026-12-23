@@ -1,3 +1,4 @@
+// CF: 1560C 2026-12-20T09:42:21Z OK 46ms 0KiB
 #include <iostream>
 #include <unordered_map>
 #define int long long

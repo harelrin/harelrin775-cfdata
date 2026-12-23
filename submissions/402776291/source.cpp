@@ -1,3 +1,4 @@
+// CF: 681C 2026-12-19T06:26:02Z WRONG_ANSWER 62ms 12800KiB
 // start 10.59 pause 11.30
 #include <iostream>
 #include <string>

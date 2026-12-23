@@ -1,3 +1,4 @@
+// CF: 1914C 2026-12-18T09:21:09Z WRONG_ANSWER 0ms 0KiB
 // start 5.12
 #include <iostream>
 #include <vector>

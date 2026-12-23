@@ -1,3 +1,4 @@
+// CF: 1520B 2026-12-17T11:59:11Z WRONG_ANSWER 62ms 0KiB
 #include <iostream>
 #include <string>
 // start 7.44

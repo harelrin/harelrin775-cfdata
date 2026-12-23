@@ -1,3 +1,4 @@
+// CF: 1234B2 2026-12-19T02:56:14Z OK 406ms 19600KiB
 #include <iostream>
 #include <deque>
 #include <unordered_map>

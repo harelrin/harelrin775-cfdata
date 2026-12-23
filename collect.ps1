@@ -2,28 +2,57 @@
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory=$PSScriptRoot
+. "$PSScriptRoot/submission-format.ps1"
 $utf=New-Object Text.UTF8Encoding($false)
 $git=(Get-ChildItem "$env:LOCALAPPDATA/GitHubDesktop/app-*/resources/app/git/cmd/git.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 if(!$git){$git='git.exe'}
+function SaveText($file,[string]$text){
+ if(!(Test-Path -LiteralPath $file) -or [IO.File]::ReadAllText($file) -cne $text){Write-CfArchiveText $file $text}
+}
 function Save($file,$data){
  $s=ConvertTo-Json -InputObject $data -Depth 20 -Compress
- if(!(Test-Path $file) -or [IO.File]::ReadAllText($file).TrimEnd() -cne $s){
- [IO.File]::WriteAllText("$file.tmp",$s+"`n",$utf)
- Move-Item "$file.tmp" $file -Force
+ SaveText $file ($s+"`n")
+}
+function UpdateSourceHeaders($rows){
+ foreach($src in (Get-ChildItem submissions/*/source.* -File)){
+  if($src.Extension -notin '.cpp','.py','.txt'){continue}
+  $row=$rows[$src.Directory.Name]
+  if(!$row){
+   $meta=Join-Path $src.DirectoryName 'metadata.json'
+   if(!(Test-Path -LiteralPath $meta)){continue}
+   $row=Get-Content -LiteralPath $meta -Encoding utf8 -Raw|ConvertFrom-Json
+  }
+  $body=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($src.FullName))
+  $text=Add-CfSourceHeader $body $src.Extension $row
+  if($text -cne $body){Write-CfArchiveText $src.FullName $text}
  }
 }
 function Poll {
- & curl.exe -fsS --max-time 15 'https://codeforces.com/api/user.status?handle=harelrin775&from=1&count=10' -o .git/latest.json
+ # One compressed request covers the full public history; the new-source queue still gets only the latest 10.
+ & curl.exe -fsS --compressed --max-time 15 'https://codeforces.com/api/user.status?handle=harelrin775' -o .git/latest.json
  if($LASTEXITCODE){throw 'API failed'}
  $doc=Get-Content .git/latest.json -Encoding utf8 -Raw|ConvertFrom-Json
- if($doc.status -ne 'OK' -or !$doc.result){throw 'Empty API response'}
- foreach($row in $doc.result){
- if($row.id -notmatch '^\d+$' -or 'harelrin775' -notin $row.author.members.handle){throw 'Unexpected record'}
- $dir="submissions/$($row.id)"
- [void][IO.Directory]::CreateDirectory($dir)
- Save "$dir/metadata.json" $row
+ if($doc.status -ne 'OK' -or $doc.result -isnot [array]){throw 'Invalid API response'}
+ $rows=@{}
+ $accepted=foreach($row in $doc.result){
+  if($row.id -notmatch '^\d+$' -or 'harelrin775' -notin $row.author.members.handle){throw 'Unexpected record'}
+  $rows[[string]$row.id]=$row
+  if($row.verdict -eq 'OK'){
+   $problem=Get-CfProblemId $row
+   if($problem -ne '?'){$problem}
+  }
  }
- Save 'recent.json' $doc.result
+ $recent=@($doc.result | Select-Object -First 10)
+ [void][IO.Directory]::CreateDirectory('submissions')
+ foreach($row in $recent){[void][IO.Directory]::CreateDirectory("submissions/$($row.id)")}
+ foreach($dir in (Get-ChildItem submissions -Directory)){
+  $row=$rows[$dir.Name]
+  if($row){Save (Join-Path $dir.FullName 'metadata.json') $row}
+ }
+ Save 'recent.json' $recent
+ $ids=@($accepted | Where-Object {$_} | Sort-Object {if($_ -match '^\d+'){[long]$Matches[0]}else{[long]::MaxValue}}, {$_} -Unique)
+ SaveText 'AC_PROBLEM_IDS.txt' $(if($ids.Count){($ids -join "`n")+"`n"}else{''})
+ UpdateSourceHeaders $rows
  [IO.File]::WriteAllText('.git/last-poll.txt',(Get-Date -Format o),$utf)
 }
 function Log($msg){
@@ -52,10 +81,11 @@ function SyncData {
  }
  $manual=Test-Path .git/push-now
  if($manual){Move-Item .git/push-now .git/push-requested -Force}
- if(GitRun status --porcelain -- recent.json submissions){
-  [void](GitRun add -- recent.json submissions)
-  if(GitRun diff --cached --name-only -- recent.json submissions){
-   $report=GitRun commit --only -m 'Update harelrin775 submissions' -m 'Co-authored-by: Chatbox <chatbox@chatboxai.com>' -- recent.json submissions
+ $paths=@('AC_PROBLEM_IDS.txt','recent.json','submissions') | Where-Object {Test-Path -LiteralPath $_}
+ if($paths -and (GitRun status --porcelain -- @paths)){
+  [void](GitRun add -- @paths)
+  if(GitRun diff --cached --name-only -- @paths){
+   $report=GitRun commit --only -m 'Update harelrin775 submissions' -m 'Co-authored-by: Chatbox <chatbox@chatboxai.com>' -- @paths
    Log "COMMIT  $report"
   }
  }

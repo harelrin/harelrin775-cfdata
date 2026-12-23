@@ -1,3 +1,4 @@
+// CF: 709A 2026-12-17T09:08:16Z OK 187ms 0KiB
 // start 16.52
 #include <iostream>
 #include <vector>

@@ -1,3 +1,4 @@
+// CF: 704A 2026-12-19T08:04:31Z RUNTIME_ERROR 15ms 0KiB
 // 3:45 new idea
 #include <iostream>
 #include <unordered_map>

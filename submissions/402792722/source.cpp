@@ -1,3 +1,4 @@
+// CF: 686A 2026-12-19T09:11:51Z OK 31ms 0KiB
 #include <iostream>
 #define int long long
 

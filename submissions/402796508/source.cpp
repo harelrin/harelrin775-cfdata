@@ -1,3 +1,4 @@
+// CF: 659B 2026-12-19T09:51:25Z OK 328ms 6800KiB
 #include <iostream>
 #include <algorithm>
 #include <string>

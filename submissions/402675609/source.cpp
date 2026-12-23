@@ -1,3 +1,4 @@
+// CF: 1914C 2026-12-18T09:27:50Z TIME_LIMIT_EXCEEDED 2500ms 0KiB
 // start 5.12
 #include <iostream>
 #include <vector>

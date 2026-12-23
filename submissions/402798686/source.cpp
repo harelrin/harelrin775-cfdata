@@ -1,3 +1,4 @@
+// CF: 433B 2026-12-19T10:13:34Z OK 515ms 0KiB
 #include <iostream>
 #include <vector>
 #include <algorithm>

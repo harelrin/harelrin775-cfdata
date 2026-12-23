@@ -1,3 +1,4 @@
+// CF: 474B 2026-12-21T01:34:50Z TIME_LIMIT_EXCEEDED 1000ms 7800KiB
 // start 9.27
 #include <iostream>
 #define int long long

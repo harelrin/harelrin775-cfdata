@@ -1,3 +1,4 @@
+// CF: 1986B 2026-12-22T12:32:38Z TIME_LIMIT_EXCEEDED 2000ms 0KiB
 #include <iostream>
 #include <map>
 #include <string>

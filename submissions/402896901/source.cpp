@@ -1,3 +1,4 @@
+// CF: 3C 2026-12-20T06:05:14Z COMPILATION_ERROR 0ms 0KiB
 #include <iostream>
 #include <string>
 #include <cmath>

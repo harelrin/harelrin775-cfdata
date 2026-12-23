@@ -1,3 +1,4 @@
+// CF: 1921C 2026-12-18T02:06:07Z OK 343ms 0KiB
 #include <vector>
 #include <iostream>
 #define int long long

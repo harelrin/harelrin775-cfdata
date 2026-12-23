@@ -1,3 +1,4 @@
+// CF: 1950C 2026-12-17T10:34:47Z WRONG_ANSWER 15ms 0KiB
 #include <iostream>
 #include <string>
 // 6:30 start

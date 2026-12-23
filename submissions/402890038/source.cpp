@@ -1,3 +1,4 @@
+// CF: 24B 2026-12-20T04:26:34Z WRONG_ANSWER 62ms 0KiB
 // f1 champions
 #include <iostream>
 #include <string>

@@ -1,3 +1,4 @@
+// CF: 2289A 2026-12-18T00:47:56Z OK 62ms 0KiB
 #include <iostream>
 #include <vector>
 #include <cmath>

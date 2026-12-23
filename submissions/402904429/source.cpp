@@ -1,3 +1,4 @@
+// CF: 978F 2026-12-20T07:26:12Z MEMORY_LIMIT_EXCEEDED 2921ms 262100KiB
 #include <iostream>
 #include <vector>
 #include <map>

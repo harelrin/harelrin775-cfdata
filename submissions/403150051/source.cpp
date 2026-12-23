@@ -1,3 +1,4 @@
+// CF: 1468C 2026-12-22T06:55:40Z OK 1437ms 46800KiB
 #include <iostream>
 #include <set>
 #define pii pair<int, int>

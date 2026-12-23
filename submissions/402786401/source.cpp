@@ -1,3 +1,4 @@
+// CF: 704A 2026-12-19T08:09:51Z WRONG_ANSWER 31ms 0KiB
 // 3:45 new idea
 #include <iostream>
 #include <unordered_map>

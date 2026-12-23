@@ -1,3 +1,4 @@
+// CF: 16B 2026-12-19T09:18:56Z OK 124ms 0KiB
 #include <iostream>
 #include <vector>
 #include <algorithm>

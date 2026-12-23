@@ -1,3 +1,4 @@
+// CF: 3C 2026-12-20T03:07:41Z WRONG_ANSWER 62ms 0KiB
 #include <iostream>
 #include <string>
 #include <cmath>

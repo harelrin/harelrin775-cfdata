@@ -1,3 +1,4 @@
+// CF: 158C 2026-12-19T02:12:35Z WRONG_ANSWER 62ms 3200KiB
 // 9.38 start
 #include <iostream>
 #include <string>

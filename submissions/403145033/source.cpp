@@ -1,3 +1,4 @@
+// CF: 1468C 2026-12-22T06:01:05Z TIME_LIMIT_EXCEEDED 5000ms 1100KiB
 #include <iostream>
 #include <deque>
 #include <algorithm>
