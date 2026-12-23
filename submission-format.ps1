@@ -6,6 +6,44 @@ function Get-CfProblemId($row){
  return '?'
 }
 
+function Get-CfArchiveName($row){
+ $when=[DateTimeOffset]::FromUnixTimeSeconds($row.creationTimeSeconds).ToOffset([TimeSpan]::FromHours(8)).ToString('yyMMddHHmm',[Globalization.CultureInfo]::InvariantCulture)
+ $verdict=switch($row.verdict){
+  'OK'{'AC'} 'WRONG_ANSWER'{'WA'} 'TIME_LIMIT_EXCEEDED'{'TLE'} 'MEMORY_LIMIT_EXCEEDED'{'MLE'}
+  'RUNTIME_ERROR'{'RE'} 'COMPILATION_ERROR'{'CE'} 'PRESENTATION_ERROR'{'PE'} 'OUTPUT_LIMIT_EXCEEDED'{'OLE'}
+  'IDLENESS_LIMIT_EXCEEDED'{'ILE'} 'TESTING'{'PD'} 'QUEUED'{'PD'} ''{'PD'}
+  'CHALLENGED'{'HCK'} 'SKIPPED'{'SK'} 'REJECTED'{'RJ'} 'FAILED'{'FL'} 'CRASHED'{'CR'}
+  'INPUT_PREPARATION_CRASHED'{'IPC'} 'SECURITY_VIOLATED'{'SV'} 'PARTIAL'{'PT'}
+  default{if($null -eq $row.verdict){'PD'}else{'UNK'}}
+ }
+ $problem=(Get-CfProblemId $row) -replace '[^A-Za-z0-9_-]','_'
+ if($problem -eq '_'){$problem='UNKNOWN'}
+ return "$when-$verdict-$problem"
+}
+
+function Invoke-CfArchiveLocked([scriptblock]$action){
+ # The collector can rename folders while the UI is fetching or reading source.
+ $deadline=[datetime]::UtcNow.AddSeconds(3)
+ while($true){
+  try{$guard=[IO.File]::Open("$PSScriptRoot/.git/archive.lock",'OpenOrCreate','ReadWrite','None');break}
+  catch [IO.IOException]{if([datetime]::UtcNow -ge $deadline){throw};Start-Sleep -Milliseconds 30}
+ }
+ try{& $action}finally{$guard.Dispose()}
+}
+
+function Read-CfArchiveRecord($path){
+ if([IO.File]::Exists($path)){Get-Content -LiteralPath $path -Raw -Encoding utf8|ConvertFrom-Json}
+}
+
+function Find-CfArchiveRecord([long]$id,[string]$preferred){
+ $row=Read-CfArchiveRecord $preferred
+ if($row.id -eq $id){return @{Path=$preferred;Row=$row}}
+ foreach($meta in (Get-ChildItem submissions/*/metadata.json -File)){
+  $row=Read-CfArchiveRecord $meta.FullName
+  if($row.id -eq $id){return @{Path=$meta.FullName;Row=$row}}
+ }
+}
+
 function Add-CfSourceHeader([string]$body,[string]$ext,$row){
  $problem=Get-CfProblemId $row
  $when=if($null -eq $row.creationTimeSeconds){'?'}else{[DateTimeOffset]::FromUnixTimeSeconds($row.creationTimeSeconds).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",[Globalization.CultureInfo]::InvariantCulture)}

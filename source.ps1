@@ -244,13 +244,22 @@ function ScanStep {
  }
  if($script:login -or $script:paused -or [datetime]::Now -lt $script:next){return}
  if(!$script:active){
-  $script:active=Get-ChildItem submissions/*/metadata.json | Sort-Object FullName -Descending | Where-Object {(!(Test-Path "$($_.DirectoryName)/source.*") -or ((Test-Path "$($_.DirectoryName)/source.cpp") -and !(Test-Path "$($_.DirectoryName)/original.txt"))) -and $script:retry[$_.FullName] -lt [datetime]::Now} | Select-Object -First 1
-  if(!$script:active){$script:msg='等待新提交或重试';$script:next=[datetime]::Now.AddSeconds(4);return}
-  $row=Get-Content $script:active.FullName -Raw -Encoding utf8|ConvertFrom-Json
+  $target=Invoke-CfArchiveLocked {
+   $waiting=foreach($meta in (Get-ChildItem submissions/*/metadata.json -File)){
+    $dir=$meta.DirectoryName
+    if((Test-Path "$dir/source.*") -and (!(Test-Path "$dir/source.cpp") -or (Test-Path "$dir/original.txt"))){continue}
+    $m=Read-CfArchiveRecord $meta.FullName
+    if($m.id -and $script:retry[[string]$m.id] -lt [datetime]::Now){[pscustomobject]@{Meta=$meta;Row=$m}}
+   }
+   $waiting | Sort-Object {[long]$_.Row.id} -Descending | Select-Object -First 1
+  }
+  if(!$target){$script:msg='等待新提交或重试';$script:next=[datetime]::Now.AddSeconds(4);return}
+  $script:active=$target.Meta
+  $row=$target.Row
   $script:sid=[long]$row.id
   $script:cid=[int]$row.contestId
   $script:ext=if($row.programmingLanguage -match 'C\+\+'){'cpp'}elseif($row.programmingLanguage -match 'Python|PyPy'){'py'}else{'txt'}
-  $script:retry[$script:active.FullName]=[datetime]::Now.AddMinutes(15)
+  $script:retry[[string]$sid]=[datetime]::Now.AddMinutes(15)
   $script:deadline=[datetime]::Now.AddSeconds(25)
   $script:msg="正在读取 $sid";Note "GET  $sid"
   if(!$script:alternate){$script:alternate=@{}}
@@ -271,7 +280,6 @@ function ScanStep {
  if(!$raw -or $raw -eq 'null'){return}
  $code=$raw|ConvertFrom-Json
  if([string]::IsNullOrWhiteSpace($code)){return}
- $dst="$($script:active.DirectoryName)/source.$ext"
  $formatted=$code
  if($ext -eq 'cpp'){
   if($code -notmatch "`n" -and $code -match '#include.*(#include|main\s*\()'){throw '无法识别源码换行，等待重试'}
@@ -280,12 +288,15 @@ function ScanStep {
   [IO.File]::WriteAllText($temp,$code,(New-Object Text.UTF8Encoding($false)))
   & $fmt -i "--style=file:$PSScriptRoot\.clang-format" $temp
   if($LASTEXITCODE){throw 'clang-format 失败'}
-  $original="$($script:active.DirectoryName)/original.txt"
-  if(!(Test-Path $original)){Write-CfArchiveText $original $code}
   $formatted=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($temp))
  }
- $row=Get-Content -LiteralPath $script:active.FullName -Raw -Encoding utf8|ConvertFrom-Json
- Write-CfArchiveText $dst (Add-CfSourceHeader $formatted ".$ext" $row)
+ Invoke-CfArchiveLocked {
+  $entry=Find-CfArchiveRecord $sid $script:active.FullName
+  if(!$entry){throw "找不到提交 $sid 的归档"}
+  $dir=Split-Path $entry.Path
+  if($ext -eq 'cpp' -and !(Test-Path -LiteralPath "$dir/original.txt")){Write-CfArchiveText "$dir/original.txt" $code}
+  Write-CfArchiveText "$dir/source.$ext" (Add-CfSourceHeader $formatted ".$ext" $entry.Row)
+ }
  Note "SOURCE  $sid  $ext  $($code.Length) chars"
  $script:msg="已保存 $sid"
  $script:active=$null

@@ -30,20 +30,33 @@
 }
 function ReadSelection {
  if(!$table.SelectedItems.Count){return}
- $path=$table.SelectedItems[0].Tag
- $raw=Join-Path (Split-Path $path) original.txt
- if($original.Checked -and (Test-Path $raw)){$path=$raw}
- $viewer.Text=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
+ $selected=$table.SelectedItems[0]
+ $viewer.Text=Invoke-CfArchiveLocked {
+  $entry=Find-CfArchiveRecord ([long]$selected.Text) (Join-Path (Split-Path $selected.Tag) 'metadata.json')
+  if(!$entry){return '归档已移除，请刷新列表。'}
+  $dir=Split-Path $entry.Path
+  $path=Join-Path $dir (Split-Path $selected.Tag -Leaf)
+  $raw=Join-Path $dir 'original.txt'
+  if($original.Checked -and (Test-Path -LiteralPath $raw)){$path=$raw}
+  [IO.File]::ReadAllText($path,[Text.Encoding]::UTF8)
+ }
 }
 function FillArchive {
  $table.BeginUpdate();$table.Items.Clear();$viewer.Clear()
- try{foreach($src in (Get-ChildItem submissions/*/source.* -File |Sort-Object FullName -Descending)){
- if($src.Name -notmatch '^source\.\w+$'){continue}
- $m=Get-Content "$($src.DirectoryName)/metadata.json" -Raw -Encoding utf8|ConvertFrom-Json
+ try{
+ $records=Invoke-CfArchiveLocked {
+  foreach($src in (Get-ChildItem submissions/*/source.* -File)){
+   if($src.Name -notmatch '^source\.\w+$'){continue}
+   $m=Read-CfArchiveRecord "$($src.DirectoryName)/metadata.json"
+   if($m.id){[pscustomobject]@{Source=$src.FullName;Row=$m}}
+  }
+ }
+ foreach($entry in ($records | Sort-Object {[long]$_.Row.id} -Descending)){
+ $m=$entry.Row
  $v=if($m.verdict -eq 'OK'){'Accepted'}else{"$($m.verdict -replace '_',' ')  $($m.passedTestCount+1)"}
  $when=[DateTimeOffset]::FromUnixTimeSeconds($m.creationTimeSeconds).LocalDateTime.ToString('yyyy-MM-dd HH:mm')
  $item=New-Object Windows.Forms.ListViewItem([string]$m.id)
- $item.UseItemStyleForSubItems=$false;$item.ForeColor=[Drawing.Color]::RoyalBlue;$item.Tag=$src.FullName
+ $item.UseItemStyleForSubItems=$false;$item.ForeColor=[Drawing.Color]::RoyalBlue;$item.Tag=$entry.Source
  $item.SubItems.AddRange([string[]]@($when,'harelrin775',"$($m.contestId)$($m.problem.index) - $($m.problem.name)",($m.programmingLanguage -split ' \(')[0],$v,"$($m.timeConsumedMillis) ms","$([int]($m.memoryConsumedBytes/1024)) KB"))
  $item.SubItems[5].ForeColor=if($m.verdict -eq 'OK'){[Drawing.Color]::Green}else{[Drawing.Color]::Firebrick}
  [void]$table.Items.Add($item)

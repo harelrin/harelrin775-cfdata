@@ -1,4 +1,4 @@
-﻿param([switch]$Once)
+﻿param([switch]$Once,[switch]$Migrate)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 [Environment]::CurrentDirectory=$PSScriptRoot
@@ -13,18 +13,41 @@ function Save($file,$data){
  $s=ConvertTo-Json -InputObject $data -Depth 20 -Compress
  SaveText $file ($s+"`n")
 }
-function UpdateSourceHeaders($rows){
- foreach($src in (Get-ChildItem submissions/*/source.* -File)){
+function Save-CfSubmission($row,$dir,[bool]$refresh){
+ $base=Get-CfArchiveName $row
+ if(!$dir -or $dir.Name -notmatch ('^'+[regex]::Escape($base)+'(?:-[0-9]+)?$')){
+  $dest=Join-Path submissions $base
+  for($n=2; Test-Path -LiteralPath $dest; $n++){$dest=Join-Path submissions "$base-$n"}
+  if($dir){[IO.Directory]::Move($dir.FullName,[IO.Path]::GetFullPath($dest))}
+  else{[void][IO.Directory]::CreateDirectory($dest)}
+ }else{$dest=$dir.FullName}
+ if(!$refresh){return}
+ Save (Join-Path $dest 'metadata.json') $row
+ foreach($src in (Get-ChildItem -LiteralPath $dest -Filter 'source.*' -File)){
   if($src.Extension -notin '.cpp','.py','.txt'){continue}
-  $row=$rows[$src.Directory.Name]
-  if(!$row){
-   $meta=Join-Path $src.DirectoryName 'metadata.json'
-   if(!(Test-Path -LiteralPath $meta)){continue}
-   $row=Get-Content -LiteralPath $meta -Encoding utf8 -Raw|ConvertFrom-Json
-  }
   $body=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($src.FullName))
   $text=Add-CfSourceHeader $body $src.Extension $row
   if($text -cne $body){Write-CfArchiveText $src.FullName $text}
+ }
+}
+function Update-CfArchiveFolders($rows,$recent){
+ Invoke-CfArchiveLocked {
+  [void][IO.Directory]::CreateDirectory('submissions')
+  $seen=@{}
+  foreach($dir in (Get-ChildItem submissions -Directory | Sort-Object Name)){
+   $saved=Read-CfArchiveRecord (Join-Path $dir.FullName 'metadata.json')
+   $key=[string]$saved.id
+   if(!$key -and $dir.Name -match '^\d+$'){$key=$dir.Name}
+   if(!$key){continue}
+   $remote=$rows[$key]
+   if($remote){Save-CfSubmission $remote $dir $true}
+   elseif($saved){Save-CfSubmission $saved $dir $false}
+   else{continue}
+   $seen[$key]=$true
+  }
+  foreach($row in $recent){
+   if(!$seen[[string]$row.id]){Save-CfSubmission $row $null $true}
+  }
  }
 }
 function Poll {
@@ -43,16 +66,10 @@ function Poll {
   }
  }
  $recent=@($doc.result | Select-Object -First 10)
- [void][IO.Directory]::CreateDirectory('submissions')
- foreach($row in $recent){[void][IO.Directory]::CreateDirectory("submissions/$($row.id)")}
- foreach($dir in (Get-ChildItem submissions -Directory)){
-  $row=$rows[$dir.Name]
-  if($row){Save (Join-Path $dir.FullName 'metadata.json') $row}
- }
+ Update-CfArchiveFolders $rows $recent
  Save 'recent.json' $recent
  $ids=@($accepted | Where-Object {$_} | Sort-Object {if($_ -match '^\d+'){[long]$Matches[0]}else{[long]::MaxValue}}, {$_} -Unique)
  SaveText 'AC_PROBLEM_IDS.txt' $(if($ids.Count){($ids -join "`n")+"`n"}else{''})
- UpdateSourceHeaders $rows
  [IO.File]::WriteAllText('.git/last-poll.txt',(Get-Date -Format o),$utf)
 }
 function Log($msg){
@@ -108,6 +125,7 @@ function SyncData {
 Log 'START  harelrin775'
 $guard=[IO.File]::Open('.git/poll.lock','OpenOrCreate','ReadWrite','None')
 try {
+ if($Migrate){Update-CfArchiveFolders @{} @();return}
  $next=Get-Date
  do {
  if(($Once -or !(Test-Path .git/paused)) -and (Get-Date) -ge $next){
